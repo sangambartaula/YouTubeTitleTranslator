@@ -20,6 +20,7 @@
     unsupportedNote: document.getElementById('unsupportedNote'),
     rescanBtn: document.getElementById('rescanBtn'),
     clearCacheBtn: document.getElementById('clearCacheBtn'),
+    managePacksBtn: document.getElementById('managePacksBtn'),
   };
 
   let currentSettings = { ...DEFAULT_SETTINGS };
@@ -179,6 +180,17 @@
       if (translator && typeof translator.destroy === 'function') {
         translator.destroy();
       }
+      // Verify Chrome actually marked this pair as available before re-scanning
+      const postAvail = await translatorAPI.availability({
+        sourceLanguage: langCode,
+        targetLanguage: 'en',
+      });
+      if (postAvail === 'downloading') {
+        showNotice(`Chrome is still finishing the ${langName} download in the background…`);
+        setBadge('Downloading', 'badge-warn');
+        scheduleRefresh(1200);
+        return;
+      }
       showProgress(100);
       await sendTabMessage(activeTabId, { type: MESSAGES.RESCAN });
       await refreshUI();
@@ -272,16 +284,34 @@
       return;
     }
 
+    const downloadingLanguages = (tabStatus && tabStatus.downloadingLanguages) || [];
+    if (downloadingLanguages.length > 0) {
+      setBadge('Downloading', 'badge-warn');
+      const names = downloadingLanguages.map(getLanguageDisplayName).join(', ');
+      showNotice(`Downloading on-device pack${downloadingLanguages.length === 1 ? '' : 's'}: ${names}…`);
+      scheduleRefresh(1200);
+      return;
+    }
+
     const pendingDownloads = (tabStatus && tabStatus.pendingDownloads) || [];
     if (pendingDownloads.length > 0) {
       setBadge('Download', 'badge-warn');
-      const buttons = pendingDownloads.slice(0, 4).map((code) => {
+      const buttons = pendingDownloads.slice(0, 3).map((code) => {
         const name = getLanguageDisplayName(code);
         const btn = createDownloadButton(`Download ${name} → English`, () => downloadLanguagePack(code, btn));
         return btn;
       });
+      const setupBtn = document.createElement('button');
+      setupBtn.type = 'button';
+      setupBtn.className = 'btn btn-secondary';
+      setupBtn.style.width = '100%';
+      setupBtn.textContent = 'Download all popular languages';
+      setupBtn.addEventListener('click', () => {
+        chrome.tabs.create({ url: chrome.runtime.getURL('setup/setup.html') });
+      });
+      buttons.push(setupBtn);
       showNotice(
-        'Download these on-device language packs to translate titles detected on this page:',
+        'Download these on-device language packs once to translate titles detected on this page:',
         buttons
       );
       return;
@@ -355,6 +385,10 @@
     }
     els.clearCacheBtn.disabled = false;
     setTimeout(() => void refreshUI(), 250);
+  });
+
+  els.managePacksBtn.addEventListener('click', () => {
+    chrome.tabs.create({ url: chrome.runtime.getURL('setup/setup.html') });
   });
 
   (async () => {
