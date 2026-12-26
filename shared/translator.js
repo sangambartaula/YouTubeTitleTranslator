@@ -207,6 +207,8 @@
       this.languageAvailability = new Map();
       // Languages needing a user-gesture download
       this.pendingDownloads = new Set();
+      // Languages currently being downloaded by Chrome
+      this.downloadingLanguages = new Set();
       // Languages that cannot be translated to English
       this.unsupportedLanguages = new Set();
 
@@ -278,7 +280,7 @@
         apiStatus = API_STATUS.PARTIAL;
       } else if (this.detectorAvailability === 'unavailable') {
         apiStatus = API_STATUS.UNAVAILABLE;
-      } else if (this.detectorAvailability === 'downloading') {
+      } else if (this.detectorAvailability === 'downloading' || this.downloadingLanguages.size > 0) {
         apiStatus = API_STATUS.DOWNLOADING;
       } else if (this.detectorAvailability === 'downloadable' || this.pendingDownloads.size > 0) {
         apiStatus = API_STATUS.DOWNLOAD_REQUIRED;
@@ -292,6 +294,7 @@
         hasTranslator: Boolean(this.translatorAPI),
         detectorAvailability: this.detectorAvailability,
         pendingDownloads: Array.from(this.pendingDownloads),
+        downloadingLanguages: Array.from(this.downloadingLanguages),
         unsupportedLanguages: Array.from(this.unsupportedLanguages),
         lastError: this.lastError,
       };
@@ -445,7 +448,15 @@
             return { translator: null, status: 'unsupported', language: sourceLang };
           }
 
-          if (resolved.availability === 'downloadable' || resolved.availability === 'downloading') {
+          if (resolved.availability === 'downloading') {
+            this.pendingDownloads.delete(lang);
+            this.downloadingLanguages.add(lang);
+            this._notify();
+            return { translator: null, status: 'downloading', language: lang };
+          }
+
+          if (resolved.availability === 'downloadable') {
+            this.downloadingLanguages.delete(lang);
             this.pendingDownloads.add(lang);
             this._notify();
             return { translator: null, status: 'download_required', language: lang };
@@ -465,6 +476,7 @@
           );
           this.translators.set(lang, translator);
           this.pendingDownloads.delete(lang);
+          this.downloadingLanguages.delete(lang);
           this.languageAvailability.set(lang, 'available');
           this.lastError = '';
           this._notify();
@@ -625,6 +637,7 @@
 
     resetPending() {
       this.pendingDownloads.clear();
+      this.downloadingLanguages.clear();
       this.detectorAvailability = 'unknown';
       this.detectorPromise = null;
       this.translatorPromises.clear();

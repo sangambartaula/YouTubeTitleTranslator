@@ -288,7 +288,7 @@
         applyTranslation(el, currentText, result.translated, result.sourceLanguage);
       } else if (result.status === 'skipped_english' || result.status === 'unchanged' || result.status === 'skipped_trivial') {
         stats.skipped += 1;
-      } else if (result.status === 'download_required') {
+      } else if (result.status === 'download_required' || result.status === 'downloading') {
         stats.pendingDownload += 1;
       } else if (result.status === 'unsupported') {
         stats.unsupported += 1;
