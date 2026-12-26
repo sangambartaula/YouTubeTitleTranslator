@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>YouTube Title Translator — Language Pack Setup</title>
+    <link rel="stylesheet" href="setup.css" />
+  </head>
+  <body>
+    <main class="page">
+      <header class="hero">
+        <img src="../icons/icon128.png" alt="" class="logo" width="44" height="44" />
+        <div>
+          <h1>Language Pack Setup</h1>
+          <p class="subtitle">
+            Download Chrome’s on-device translation packs once so non-English YouTube titles translate automatically with no backend or paid APIs.
+          </p>
+        </div>
+      </header>
+
+      <section id="apiWarning" class="banner banner-error hidden"></section>
+      <section id="infoBanner" class="banner banner-info">
+        Chrome requires a single click before downloading local AI models. Installed packs stay saved permanently in your Chrome profile and are shared across all YouTube tabs.
+      </section>
+
+      <section class="toolbar">
+        <div class="toolbar-left">
+          <button id="downloadAllBtn" type="button" class="btn btn-primary">Download selected</button>
+          <button id="refreshBtn" type="button" class="btn btn-secondary">Refresh status</button>
+        </div>
+        <div class="toolbar-right">
+          <button id="selectAllBtn" type="button" class="btn btn-link">Select all</button>
+          <button id="clearSelBtn" type="button" class="btn btn-link">Clear</button>
+        </div>
+      </section>
+
+      <p id="summaryText" class="summary">Checking available language packs…</p>
+
+      <section class="card">
+        <div id="detectorRow"></div>
+        <div class="pack-row pack-row-note">
+          <div class="pack-info">
+            <span class="pack-name">English (en)</span>
+            <span class="pack-meta">Target language — no download needed. Detected automatically by Language Detector.</span>
+          </div>
+          <span class="pill pill-ready">Built-in</span>
+        </div>
+      </section>
+
+      <h2 class="section-heading">Popular Languages → English</h2>
+      <section id="languagesCard" class="card"></section>
+
+      <footer class="footer">
+        You can check or remove Chrome’s installed packs anytime at <code>chrome://on-device-translation-internals</code>.
+      </footer>
+    </main>
+
+    <script src="../shared/constants.js"></script>
+    <script src="../shared/translator.js"></script>
+    <script src="setup.js"></script>
+  </body>
+</html>
