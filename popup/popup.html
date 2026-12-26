@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>YouTube Title Translator</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main class="container">
+      <header class="header">
+        <div class="brand">
+          <img src="../icons/icon48.png" alt="" class="logo" width="24" height="24" />
+          <span class="title">Title Translator</span>
+        </div>
+        <span id="statusBadge" class="badge badge-checking">Checking</span>
+      </header>
+
+      <section class="card controls">
+        <label class="toggle-row" for="enabledToggle">
+          <div class="toggle-text">
+            <span class="toggle-label">Translate titles</span>
+            <span class="toggle-hint">Auto-translate non-English YouTube titles</span>
+          </div>
+          <span class="switch">
+            <input type="checkbox" id="enabledToggle" />
+            <span class="slider"></span>
+          </span>
+        </label>
+
+        <div class="divider"></div>
+
+        <label class="toggle-row" for="showOriginalToggle">
+          <div class="toggle-text">
+            <span class="toggle-label">Show original underneath</span>
+            <span class="toggle-hint">Display the original title in muted text</span>
+          </div>
+          <span class="switch">
+            <input type="checkbox" id="showOriginalToggle" />
+            <span class="slider"></span>
+          </span>
+        </label>
+      </section>
+
+      <section id="noticeCard" class="card notice hidden" aria-live="polite">
+        <p id="noticeMessage" class="notice-message"></p>
+        <div id="downloadActions" class="download-actions"></div>
+        <div id="progressWrap" class="progress-wrap hidden">
+          <div class="progress-track">
+            <div id="progressBar" class="progress-bar"></div>
+          </div>
+          <span id="progressText" class="progress-text">0%</span>
+        </div>
+      </section>
+
+      <section class="card stats">
+        <div class="stat-grid">
+          <div class="stat-item">
+            <span id="statTranslated" class="stat-value">0</span>
+            <span class="stat-label">Translated</span>
+          </div>
+          <div class="stat-item">
+            <span id="statSkipped" class="stat-value">0</span>
+            <span class="stat-label">Skipped</span>
+          </div>
+          <div class="stat-item">
+            <span id="statCached" class="stat-value">0</span>
+            <span class="stat-label">Cached</span>
+          </div>
+        </div>
+        <p id="unsupportedNote" class="unsupported-note hidden"></p>
+        <div class="button-row">
+          <button id="rescanBtn" type="button" class="btn btn-secondary">Re-scan page</button>
+          <button id="clearCacheBtn" type="button" class="btn btn-ghost">Clear cache</button>
+        </div>
+      </section>
+
+      <footer class="footer">
+        100% on-device · Chrome built-in AI · No backend
+      </footer>
+    </main>
+
+    <script src="../shared/constants.js"></script>
+    <script src="../shared/translator.js"></script>
+    <script src="popup.js"></script>
+  </body>
+</html>
