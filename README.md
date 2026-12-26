@@ -38,15 +38,15 @@ No paid APIs, no API keys, and no backend server — everything runs locally in 
 6. Open [YouTube](https://www.youtube.com) — non-English video titles will be translated automatically.
 7. *(Optional)* Click the puzzle-piece Extensions icon in Chrome's toolbar and pin **YouTube Title Translator** for quick access to the toggles, cache controls, and status panel.
 
-## First-Time Model Download
+## First-Time Model Download (One-Click Popular Languages)
 
-Chrome requires a user gesture the first time an on-device language model is downloaded. If the extension popup shows **Setup** or **Download**:
+Chrome requires a user gesture before downloading on-device language models — extensions cannot silently download them in the background.
 
-1. Click the **YouTube Title Translator** toolbar icon.
-2. Click **Download Language Detector** (one-time setup) and/or **Download `<Language>` → English** for any languages detected on the current tab.
-3. Once finished, the extension automatically re-scans the active YouTube tab and translates the titles.
+On install, YouTube Title Translator automatically opens a **Language Pack Setup** page (`setup/setup.html`), also accessible anytime from the popup via **Manage language packs**. From there, you can download the **Language Detector** plus popular languages (Simplified & Traditional Chinese, Spanish, Japanese, Korean, French, German, Portuguese, Hindi, Russian, Arabic, Italian, Vietnamese, Thai, Indonesian, Turkish, Polish, Dutch) in one click.
 
-You can also inspect installed translation packs anytime at `chrome://on-device-translation-internals`.
+> English (`en`) is the target language, so it does not require a separate translation pack — it is detected automatically by the Language Detector.
+
+Once downloaded, packs remain saved permanently in your Chrome profile and are shared across all YouTube tabs. You can inspect or manage them anytime at `chrome://on-device-translation-internals`.
 
 ## Controls
 
@@ -68,9 +68,10 @@ Open the extension popup to:
 ```text
 YouTubeTitleTranslator/
 ├── manifest.json            # Manifest V3 configuration
+├── background.js            # Opens one-time language pack setup on install
 ├── icons/                   # Extension icons (16, 48, 128)
 ├── shared/
-│   ├── constants.js         # Defaults, storage keys, limits, message types
+│   ├── constants.js         # Defaults, popular languages, keys & message types
 │   ├── cache.js             # Bounded LRU local translation cache
 │   └── translator.js        # Chrome Translator & LanguageDetector wrapper
 ├── content/
@@ -80,7 +81,11 @@ YouTubeTitleTranslator/
 ├── popup/
 │   ├── popup.html           # Extension popup markup
 │   ├── popup.css            # Light/dark aware popup styles
-│   └── popup.js             # Toggles, status, stats & user-gesture downloads
+│   └── popup.js             # Toggles, status, stats & quick actions
+├── setup/
+│   ├── setup.html           # One-time popular language pack installer
+│   ├── setup.css            # Light/dark aware setup page styles
+│   └── setup.js             # Batch availability checks & downloads
 └── tests/
     └── extension.test.js    # Dependency-free Node.js unit tests
 ```

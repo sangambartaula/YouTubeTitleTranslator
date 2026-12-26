@@ -210,6 +210,46 @@ describe('TitleTranslator', () => {
     assert.equal(translator.getStatus().apiStatus, 'download_required');
   });
 
+  it('tracks downloading languages separately from downloadable ones', async () => {
+    const { TitleTranslator, POPULAR_LANGUAGES } = loadExtensionModules();
+    const codes = POPULAR_LANGUAGES.map((l) => l.code);
+    assert.ok(codes.includes('zh'));
+    assert.ok(codes.includes('zh-Hant'));
+    assert.ok(codes.includes('es'));
+    assert.ok(codes.includes('ja'));
+    assert.ok(codes.includes('ko'));
+
+    const env = {
+      LanguageDetector: {
+        async availability() {
+          return 'available';
+        },
+        async create() {
+          return {
+            async detect() {
+              return [{ detectedLanguage: 'zh', confidence: 0.99 }];
+            },
+          };
+        },
+      },
+      Translator: {
+        async availability({ sourceLanguage }) {
+          return sourceLanguage === 'zh' ? 'downloading' : 'unavailable';
+        },
+        async create() {
+          throw new Error('Should not call create() while already downloading');
+        },
+      },
+    };
+
+    const translator = new TitleTranslator({ env });
+    const res = await translator.translateTitle('满级神厨随机出摊4');
+    assert.equal(res.status, 'downloading');
+    assert.deepEqual(translator.getStatus().pendingDownloads, []);
+    assert.deepEqual(translator.getStatus().downloadingLanguages, ['zh']);
+    assert.equal(translator.getStatus().apiStatus, 'downloading');
+  });
+
   it('handles unsupported languages and legacy self.ai API gracefully', async () => {
     const { TitleTranslator } = loadExtensionModules();
     const env = {
