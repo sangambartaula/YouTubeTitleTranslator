@@ -301,6 +301,72 @@ describe('TitleTranslator', () => {
     assert.equal(b.translated, 'Korean Cooking Vlog');
     assert.equal(c.translated, 'Korean Cooking Vlog');
   });
+
+  it('falls back from zh to zh-Hans and surfaces detection errors', async () => {
+    const { TitleTranslator } = loadExtensionModules();
+    const env = {
+      LanguageDetector: {
+        async availability() {
+          return 'available';
+        },
+        async create() {
+          return {
+            async detect() {
+              return [{ detectedLanguage: 'zh', confidence: 0.99 }];
+            },
+          };
+        },
+      },
+      Translator: {
+        async availability({ sourceLanguage }) {
+          return sourceLanguage === 'zh-Hans' ? 'available' : 'unavailable';
+        },
+        async create({ sourceLanguage }) {
+          assert.equal(sourceLanguage, 'zh-Hans');
+          return {
+            async translate() {
+              return 'Reborn as a Chef';
+            },
+          };
+        },
+      },
+    };
+
+    const translator = new TitleTranslator({ env });
+    const res = await translator.translateTitle('满级神厨随机出摊4');
+    assert.equal(res.status, 'translated');
+    assert.equal(res.translated, 'Reborn as a Chef');
+    assert.equal(res.sourceLanguage, 'zh-Hans');
+
+    const failingEnv = {
+      LanguageDetector: {
+        async availability() {
+          return 'available';
+        },
+        async create() {
+          return {
+            async detect() {
+              throw new Error('Model crashed');
+            },
+          };
+        },
+      },
+      Translator: {
+        async availability() {
+          return 'available';
+        },
+        async create() {
+          return { async translate(t) { return t; } };
+        },
+      },
+    };
+
+    const failingTranslator = new TitleTranslator({ env: failingEnv });
+    const errRes = await failingTranslator.translateTitle('满级神厨随机出摊4');
+    assert.equal(errRes.status, 'error');
+    assert.match(errRes.error, /Model crashed/);
+    assert.match(failingTranslator.getStatus().lastError, /Model crashed/);
+  });
 });
 
 describe('Content controller DOM lifecycle', () => {
@@ -517,5 +583,103 @@ describe('Content controller DOM lifecycle', () => {
     await controller.applySettings({ enabled: false, showOriginal: true });
     assert.equal(titleEl.textContent, '犬の動画');
     assert.equal(card.querySelectorAll('.ytt-original-title').length, 0);
+  });
+
+  it('preserves span.ytAttributedStringHost inside yt-lockup-metadata-view-model and records errors', async () => {
+    const { selectors, createController, TranslationCache } = loadExtensionModules();
+
+    const body = createFakeNode('body');
+    const meta = createFakeNode('yt-lockup-metadata-view-model');
+    const textContainer = createFakeNode('div');
+    textContainer.className = 'ytLockupMetadataViewModelTextContainer';
+    const h3 = createFakeNode('h3');
+    h3.className = 'ytLockupMetadataViewModelHeadingReset';
+    const anchor = createFakeNode('a');
+    anchor.className = 'ytLockupMetadataViewModelTitle';
+    anchor.setAttribute('href', '/watch?v=UmIt_BICiMg');
+    const span = createFakeNode('span', '第二季');
+    span.className = 'ytAttributedStringHost ytAttributedStringWhiteSpacePreWrap';
+
+    // Extend fake matcher for ytLockupMetadataViewModelTitle and span.ytAttributedStringHost
+    const origMatches = anchor.matches;
+    anchor.matches = (sel) => sel.includes('.ytLockupMetadataViewModelTitle') || origMatches.call(anchor, sel);
+    anchor.querySelector = (sel) => (sel.includes('ytAttributedStringHost') ? span : null);
+
+    anchor.appendChild(span);
+    h3.appendChild(anchor);
+    textContainer.appendChild(h3);
+    meta.appendChild(textContainer);
+    body.appendChild(meta);
+
+    assert.equal(selectors.getTextTarget(anchor), span);
+
+    const fakeDoc = {
+      body,
+      createElement: (tag) => createFakeNode(tag),
+      querySelectorAll: (sel) => body.querySelectorAll(sel),
+      addEventListener() {},
+      removeEventListener() {},
+    };
+
+    const fakeTranslator = {
+      async checkAvailability() { return { apiStatus: 'ready' }; },
+      getStatus() {
+        return {
+          apiStatus: 'ready',
+          hasLanguageDetector: true,
+          hasTranslator: true,
+          detectorAvailability: 'available',
+          pendingDownloads: [],
+          unsupportedLanguages: [],
+          lastError: '',
+        };
+      },
+      async translateTitle(text) {
+        return { status: 'translated', text, translated: 'Season 2', sourceLanguage: 'zh' };
+      },
+      resetPending() {},
+      destroy() {},
+    };
+
+    const controller = createController({
+      document: fakeDoc,
+      window: {},
+      cache: new TranslationCache({ storage: null }),
+      translator: fakeTranslator,
+      settings: { enabled: true, showOriginal: true },
+    });
+
+    await controller.start();
+    controller.scheduleScan(body);
+    await controller.flushScanQueue();
+
+    // Inner span preserved and updated in place
+    assert.equal(anchor.childNodes[0], span);
+    assert.equal(span.textContent, 'Season 2');
+    assert.equal(textContainer.querySelectorAll('.ytt-original-title').length, 1);
+    assert.equal(textContainer.querySelectorAll('.ytt-original-title')[0].textContent, '第二季');
+    assert.equal(controller.getStatusSnapshot().stats.matched, 1);
+    assert.equal(controller.getStatusSnapshot().stats.translated, 1);
+
+    // Error surfacing
+    const errController = createController({
+      document: fakeDoc,
+      window: {},
+      cache: new TranslationCache({ storage: null }),
+      translator: {
+        ...fakeTranslator,
+        async translateTitle(text) {
+          return { status: 'error', text, translated: text, sourceLanguage: '', error: 'Boom error' };
+        },
+      },
+      settings: { enabled: true, showOriginal: true },
+    });
+    span.textContent = '第二季';
+    await errController.start();
+    errController.scheduleScan(body);
+    await errController.flushScanQueue();
+    const snap = errController.getStatusSnapshot();
+    assert.equal(snap.stats.errors, 1);
+    assert.equal(snap.stats.lastError, 'Boom error');
   });
 });

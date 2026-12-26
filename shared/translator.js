@@ -72,8 +72,35 @@
   }
 
   function stripDecorations(text) {
-    // Strip surrounding hashtags, brackets, excessive whitespace only for detection
+    // Strip URLs and collapse whitespace for language detection
     return text.replace(/https?:\/\/\S+/gi, ' ').replace(/\s+/g, ' ').trim();
+  }
+
+  function formatError(err) {
+    if (!err) return 'Unknown error';
+    const name = err.name ? String(err.name) : '';
+    const message = err.message ? String(err.message) : String(err);
+    if (name && message && !message.startsWith(name)) {
+      return `${name}: ${message}`;
+    }
+    return message || name || 'Unknown error';
+  }
+
+  function withTimeout(promise, ms, label) {
+    if (!ms || ms <= 0) return promise;
+    let timer = null;
+    return Promise.race([
+      promise.finally(() => {
+        if (timer !== null) clearTimeout(timer);
+      }),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          const err = new Error(`${label} timed out after ${Math.round(ms / 1000)}s`);
+          err.name = 'TimeoutError';
+          reject(err);
+        }, ms);
+      }),
+    ]);
   }
 
   function resolveLanguageDetectorAPI(env) {
@@ -189,6 +216,8 @@
       // Concurrency limiter
       this.activeJobs = 0;
       this.waitQueue = [];
+      this.lastError = '';
+      this.timeoutMs = typeof options.timeoutMs === 'number' ? options.timeoutMs : 20000;
     }
 
     _notify() {
@@ -264,6 +293,7 @@
         detectorAvailability: this.detectorAvailability,
         pendingDownloads: Array.from(this.pendingDownloads),
         unsupportedLanguages: Array.from(this.unsupportedLanguages),
+        lastError: this.lastError,
       };
     }
 
@@ -277,7 +307,11 @@
 
       this.detectorPromise = (async () => {
         try {
-          const avail = await this.detectorAPI.availability();
+          const avail = await withTimeout(
+            this.detectorAPI.availability(),
+            this.timeoutMs,
+            'LanguageDetector.availability'
+          );
           this.detectorAvailability = avail;
           if (avail === 'unavailable') {
             this._notify();
@@ -288,16 +322,22 @@
             this._notify();
             return null;
           }
-          const detector = await this.detectorAPI.create();
+          const detector = await withTimeout(
+            this.detectorAPI.create(),
+            this.timeoutMs,
+            'LanguageDetector.create'
+          );
           this.detector = detector;
           this.detectorAvailability = 'available';
+          this.lastError = '';
           this._notify();
           return detector;
         } catch (err) {
           if (isNotAllowedError(err)) {
             this.detectorAvailability = 'downloadable';
           } else {
-            this.detectorAvailability = 'unavailable';
+            this.lastError = formatError(err);
+            this.detectorAvailability = err && err.name === 'TimeoutError' ? 'unknown' : 'unavailable';
             console.warn('[YouTubeTitleTranslator] LanguageDetector unavailable:', err);
           }
           this._notify();
@@ -312,13 +352,17 @@
 
     async detectLanguage(text) {
       const detector = await this.ensureDetector();
-      if (!detector) return { language: '', confidence: 0, status: this.detectorAvailability };
+      if (!detector) return { language: '', confidence: 0, status: this.detectorAvailability, error: this.lastError };
 
       const sample = stripDecorations(text).slice(0, this.maxTitleLength);
       if (!sample) return { language: '', confidence: 0, status: 'trivial' };
 
       try {
-        const results = await detector.detect(sample);
+        const results = await withTimeout(
+          detector.detect(sample),
+          this.timeoutMs,
+          'LanguageDetector.detect'
+        );
         if (!Array.isArray(results) || results.length === 0) {
           return { language: '', confidence: 0, status: 'unknown' };
         }
@@ -344,14 +388,16 @@
 
         return { language: topLang, confidence: topConf, status: 'ok' };
       } catch (err) {
+        this.lastError = formatError(err);
         console.warn('[YouTubeTitleTranslator] Detection error:', err);
-        return { language: '', confidence: 0, status: 'error' };
+        return { language: '', confidence: 0, status: 'error', error: this.lastError };
       }
     }
 
     async _resolveSupportedSourceLanguage(sourceLang) {
       const candidates = [sourceLang];
       if (sourceLang === 'zh-Hant') candidates.push('zh');
+      if (sourceLang === 'zh') candidates.push('zh-Hans');
 
       for (const candidate of candidates) {
         if (this.unsupportedLanguages.has(candidate)) continue;
@@ -409,13 +455,18 @@
             return { translator: this.translators.get(lang), status: 'available', language: lang };
           }
 
-          const translator = await this.translatorAPI.create({
-            sourceLanguage: lang,
-            targetLanguage: this.targetLanguage,
-          });
+          const translator = await withTimeout(
+            this.translatorAPI.create({
+              sourceLanguage: lang,
+              targetLanguage: this.targetLanguage,
+            }),
+            this.timeoutMs,
+            'Translator.create'
+          );
           this.translators.set(lang, translator);
           this.pendingDownloads.delete(lang);
           this.languageAvailability.set(lang, 'available');
+          this.lastError = '';
           this._notify();
           return { translator, status: 'available', language: lang };
         } catch (err) {
@@ -424,10 +475,17 @@
             this._notify();
             return { translator: null, status: 'download_required', language: sourceLang };
           }
+          const formatted = formatError(err);
+          this.lastError = formatted;
+          if (err && err.name === 'TimeoutError') {
+            console.warn(`[YouTubeTitleTranslator] Translator timed out for ${sourceLang}:`, err);
+            this._notify();
+            return { translator: null, status: 'error', language: sourceLang, error: formatted };
+          }
           this.unsupportedLanguages.add(sourceLang);
           console.warn(`[YouTubeTitleTranslator] Translator unavailable for ${sourceLang}:`, err);
           this._notify();
-          return { translator: null, status: 'unsupported', language: sourceLang };
+          return { translator: null, status: 'unsupported', language: sourceLang, error: formatted };
         } finally {
           this.translatorPromises.delete(sourceLang);
         }
@@ -496,7 +554,10 @@
         return { status: 'download_required', text, translated: text, sourceLanguage: '' };
       }
       if (detection.status === 'unavailable') {
-        return { status: 'unavailable', text, translated: text, sourceLanguage: '' };
+        return { status: 'unavailable', text, translated: text, sourceLanguage: '', error: detection.error || this.lastError };
+      }
+      if (detection.status === 'error') {
+        return { status: 'error', text, translated: text, sourceLanguage: '', error: detection.error || this.lastError };
       }
 
       if (detection.language === this.targetLanguage) {
@@ -528,7 +589,11 @@
 
       try {
         const input = text.slice(0, this.maxTitleLength);
-        const translatedRaw = await translatorResult.translator.translate(input);
+        const translatedRaw = await withTimeout(
+          translatorResult.translator.translate(input),
+          this.timeoutMs,
+          'Translator.translate'
+        );
         const translated = String(translatedRaw || '').replace(/\s+/g, ' ').trim();
 
         if (!translated || translated.toLowerCase() === text.toLowerCase()) {
@@ -552,8 +617,9 @@
           sourceLanguage: translatorResult.language,
         };
       } catch (err) {
+        this.lastError = formatError(err);
         console.warn('[YouTubeTitleTranslator] Translation failed:', err);
-        return { status: 'error', text, translated: text, sourceLanguage: detection.language };
+        return { status: 'error', text, translated: text, sourceLanguage: detection.language, error: this.lastError };
       }
     }
 
@@ -562,6 +628,7 @@
       this.detectorAvailability = 'unknown';
       this.detectorPromise = null;
       this.translatorPromises.clear();
+      this.lastError = '';
     }
 
     destroy() {

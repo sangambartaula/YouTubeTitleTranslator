@@ -24,6 +24,15 @@
 
   let currentSettings = { ...DEFAULT_SETTINGS };
   let activeTabId = null;
+  let refreshTimer = null;
+
+  function scheduleRefresh(ms = 600) {
+    if (refreshTimer !== null) return;
+    refreshTimer = setTimeout(() => {
+      refreshTimer = null;
+      void refreshUI();
+    }, ms);
+  }
 
   function setBadge(label, className) {
     els.statusBadge.textContent = label;
@@ -246,7 +255,14 @@
       return;
     }
 
-    if (localAPI.detectorAvailability === 'downloadable' || localAPI.detectorAvailability === 'downloading') {
+    const detectorAvail =
+      localAPI.detectorAvailability === 'downloadable' || localAPI.detectorAvailability === 'downloading'
+        ? localAPI.detectorAvailability
+        : tabStatus && (tabStatus.detectorAvailability === 'downloadable' || tabStatus.detectorAvailability === 'downloading')
+          ? tabStatus.detectorAvailability
+          : localAPI.detectorAvailability;
+
+    if (detectorAvail === 'downloadable' || detectorAvail === 'downloading') {
       setBadge('Setup', 'badge-warn');
       const btn = createDownloadButton('Download Language Detector', () => downloadDetectorModel(btn));
       showNotice(
@@ -273,8 +289,9 @@
 
     if (tabStatus && tabStatus.apiStatus === API_STATUS.UNAVAILABLE) {
       setBadge('Unavailable', 'badge-error');
+      const errDetail = tabStatus.lastError ? ` (${tabStatus.lastError})` : '';
       showNotice(
-        'Translation API is unavailable on this tab. Refresh the YouTube page after enabling Chrome’s built-in AI APIs.'
+        `Translation API is unavailable on this tab${errDetail}. Refresh the YouTube page after enabling Chrome’s built-in AI APIs.`
       );
       return;
     }
@@ -283,6 +300,32 @@
     if (!tabStatus) {
       setBadge('Ready', 'badge-ready');
       showNotice('Open a YouTube tab to translate video titles automatically.');
+      return;
+    }
+
+    const st = tabStatus.stats || {};
+    const matched = typeof st.matched === 'number' ? st.matched : 0;
+    const translated = typeof st.translated === 'number' ? st.translated : 0;
+    const skipped = typeof st.skipped === 'number' ? st.skipped : 0;
+    const errors = typeof st.errors === 'number' ? st.errors : 0;
+    const inFlight = typeof st.inFlight === 'number' ? st.inFlight : 0;
+    const lastError = st.lastError || tabStatus.lastError || '';
+
+    if (errors > 0 || (lastError && translated === 0)) {
+      setBadge('Error', 'badge-error');
+      showNotice(
+        `Found ${matched} titles, ${errors || 1} error${errors === 1 ? '' : 's'}${lastError ? `: ${lastError}` : '.'}`
+      );
+    } else if (tabStatus.isScanning || inFlight > 0) {
+      setBadge('Scanning', 'badge-warn');
+      showNotice(`Scanning ${matched || inFlight} video title${(matched || inFlight) === 1 ? '' : 's'}…`);
+      scheduleRefresh(700);
+    } else if (matched === 0) {
+      setBadge('Ready', 'badge-ready');
+      showNotice('No video titles matched on this page yet. Try scrolling or clicking Re-scan page.');
+    } else if (translated === 0 && skipped === 0 && unsupported.length === 0) {
+      setBadge('Ready', 'badge-ready');
+      showNotice(`Found ${matched} titles — waiting for Chrome AI. Click Re-scan page or check DevTools Console.`);
     } else {
       setBadge('Ready', 'badge-ready');
     }

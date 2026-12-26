@@ -38,10 +38,14 @@
 
     // Per-page stats surfaced in the popup
     const stats = {
+      matched: 0,
       translated: 0,
       skipped: 0,
       pendingDownload: 0,
       unsupported: 0,
+      errors: 0,
+      lastError: '',
+      inFlight: 0,
     };
 
     function recomputeStats() {
@@ -288,6 +292,9 @@
         stats.pendingDownload += 1;
       } else if (result.status === 'unsupported') {
         stats.unsupported += 1;
+      } else if (result.status === 'error' || result.status === 'unavailable') {
+        stats.errors += 1;
+        if (result.error) stats.lastError = result.error;
       }
     }
 
@@ -323,11 +330,20 @@
           }
         }
 
+        if (doc && doc.body) {
+          stats.matched = findTitleElements(doc.body).length;
+        }
+
         const tasks = [];
         for (const el of elements) {
           tasks.push(processElement(el));
         }
-        await Promise.allSettled(tasks);
+        stats.inFlight += tasks.length;
+        try {
+          await Promise.allSettled(tasks);
+        } finally {
+          stats.inFlight = Math.max(0, stats.inFlight - tasks.length);
+        }
         recomputeStats();
       } finally {
         isScanning = false;
@@ -442,10 +458,13 @@
       stats.skipped = 0;
       stats.pendingDownload = 0;
       stats.unsupported = 0;
+      stats.errors = 0;
+      stats.lastError = '';
 
       // Clear failed/skipped element states so newly downloaded language packs take effect
       if (doc && doc.body) {
         const all = findTitleElements(doc.body);
+        stats.matched = all.length;
         for (let i = 0; i < all.length; i += 1) {
           const el = all[i];
           const st = elementStates.get(el);
@@ -461,11 +480,16 @@
 
     function getStatusSnapshot() {
       recomputeStats();
+      const tStatus = translator.getStatus();
+      if (!stats.lastError && tStatus.lastError) {
+        stats.lastError = tStatus.lastError;
+      }
       return {
-        ...translator.getStatus(),
+        ...tStatus,
         enabled: settings.enabled,
         showOriginal: settings.showOriginal,
         cacheSize: cache.size(),
+        isScanning,
         stats: { ...stats },
       };
     }
@@ -477,6 +501,10 @@
       if (settings.enabled) {
         startObserver();
         scheduleScan(doc.body);
+        // Catch late-hydrated Polymer/Lit shelves on initial load
+        setTimeout(() => {
+          if (settings.enabled && !destroyed) scheduleScan(doc.body);
+        }, 1200);
       }
 
       if (doc && typeof doc.addEventListener === 'function') {

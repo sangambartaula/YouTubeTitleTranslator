@@ -24,8 +24,12 @@
     // Modern yt-lockup-view-model (Home, Recommendations, Subscriptions, Channels, Search)
     'yt-lockup-view-model .yt-lockup-metadata-view-model__title',
     'yt-lockup-view-model .ytLockupMetadataViewModelTitle',
+    'yt-lockup-view-model h3 a[href*="/watch"]',
+    'yt-lockup-view-model h3 a[href*="/shorts/"]',
+    'yt-lockup-view-model h3 a[href*="/playlist"]',
     'yt-lockup-metadata-view-model .yt-lockup-metadata-view-model__title',
     'yt-lockup-metadata-view-model .ytLockupMetadataViewModelTitle',
+    'yt-lockup-metadata-view-model h3 a',
 
     // Classic video cards (Home, Search, Channels, Playlists, Sidebar recommendations)
     'ytd-rich-grid-media #video-title',
@@ -129,7 +133,7 @@
     if (!el) return null;
     const inner =
       typeof el.querySelector === 'function'
-        ? el.querySelector('yt-formatted-string, span.yt-core-attributed-string')
+        ? el.querySelector('yt-formatted-string, span.yt-core-attributed-string, span.ytAttributedStringHost')
         : null;
     if (inner && !inner.classList.contains('ytt-original-title')) {
       return inner;
